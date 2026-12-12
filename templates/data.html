@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Management – Sales KPI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+<main class="container">
+    <p class="page-title">Data Management</p>
+    <p class="page-sub">Review, validate, and export the active cleaned dataset</p>
+
+    <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-icon purple">&#128202;</div><div><div class="kpi-label">Rows</div><div class="kpi-value">{{ row_count }}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon green">&#9638;</div><div><div class="kpi-label">Columns</div><div class="kpi-value">{{ columns|length }}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon yellow">&#9888;</div><div><div class="kpi-label">Missing values</div><div class="kpi-value">{{ missing_by_column.values()|sum }}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon red">&#128260;</div><div><div class="kpi-label">Duplicate rows</div><div class="kpi-value">{{ duplicate_count }}</div></div></div>
+    </div>
+
+    <div style="display:flex;gap:.7rem;margin-bottom:1.5rem;flex-wrap:wrap;">
+        <a href="/upload" class="btn btn-primary">Upload CSV / Excel</a>
+        <a href="/export/cleaned-csv" class="btn btn-success">Download Cleaned CSV</a>
+    </div>
+
+    {% if missing_by_column %}
+    <div class="chart-card" style="margin-bottom:1.5rem;">
+        <h3>Missing Values by Column</h3>
+        <table>
+            <thead><tr><th>Column</th><th>Missing</th></tr></thead>
+            <tbody>
+            {% for column, count in missing_by_column.items() %}
+                <tr><td>{{ column }}</td><td>{{ count }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
+    <div class="cluster-table-wrap" style="margin-bottom:1.5rem;">
+        <h3>Dataset Preview</h3>
+        {% if preview %}
+        <div style="overflow:auto;">
+        <table>
+            <thead><tr>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+            <tbody>
+            {% for row in preview %}
+            <tr>{% for column in columns %}<td>{{ row[column] if row[column] is not none else '—' }}</td>{% endfor %}</tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><h3>No data loaded</h3><a href="/upload" class="btn btn-primary">Upload a dataset</a></div>
+        {% endif %}
+    </div>
+
+    <div class="cluster-table-wrap">
+        <h3>Recent Dataset History</h3>
+        {% if history %}
+        <table>
+            <thead><tr><th>Uploaded</th><th>Filename</th><th>Rows</th><th>Columns</th><th>Missing</th><th>Duplicates</th></tr></thead>
+            <tbody>
+            {% for item in history %}
+            <tr><td>{{ item.uploaded_at }}</td><td>{{ item.source_filename }}</td><td>{{ item.row_count }}</td><td>{{ item.column_count }}</td><td>{{ item.missing_count }}</td><td>{{ item.duplicate_count }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="muted-copy">Upload history will appear here.</p>
+        {% endif %}
+    </div>
+</main>
+<footer>&#169; 2026 Sales KPI Analytics</footer>
+</body>
+</html>

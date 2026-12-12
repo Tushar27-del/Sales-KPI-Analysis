@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Report Center – Sales KPI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+<main class="container">
+    <p class="page-title">Report Center</p>
+    <p class="page-sub">Generate professional PDF and Excel reports from the active dataset</p>
+
+    <div class="charts-row2">
+        <div class="chart-card">
+            <h3>&#128196; PDF Reports</h3>
+            <p class="muted-copy">Choose a report scope and export a formatted A4 document.</p>
+            <form method="GET" action="/report/pdf" style="display:grid;gap:.8rem;">
+                <label>Report Type
+                    <select name="report_type" class="search-box">
+                        <option value="complete">Complete Business Report</option>
+                        <option value="sales">Sales Performance Report</option>
+                        <option value="financial">Financial Performance Report</option>
+                        <option value="product">Product Analysis Report</option>
+                        <option value="ml">ML Prediction Report</option>
+                    </select>
+                </label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem;">
+                    <label>Start <input type="date" name="start_date" class="search-box"></label>
+                    <label>End <input type="date" name="end_date" class="search-box"></label>
+                </div>
+                <button class="btn btn-success download-action">Download PDF</button>
+            </form>
+        </div>
+        <div class="chart-card">
+            <h3>&#128202; Excel Workbooks</h3>
+            <p class="muted-copy">Download formatted analysis sheets with model insights and recommendations.</p>
+            <form method="GET" action="/report/excel" style="display:grid;gap:.8rem;">
+                <label>Start <input type="date" name="start_date" class="search-box"></label>
+                <label>End <input type="date" name="end_date" class="search-box"></label>
+                <button class="btn btn-primary download-action">Download Excel</button>
+            </form>
+        </div>
+    </div>
+</main>
+<footer>&#169; 2026 Sales KPI Analytics</footer>
+<script>
+document.querySelectorAll('.download-action').forEach(button => {
+    button.closest('form')?.addEventListener('submit', () => {
+        const original = button.textContent;
+        button.disabled = true;
+        button.textContent = 'Preparing download…';
+        setTimeout(() => {
+            button.disabled = false;
+            button.textContent = original;
+        }, 4000);
+    });
+});
+</script>
+</body>
+</html>

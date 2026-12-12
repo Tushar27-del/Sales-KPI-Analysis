@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analytics Assistant – Sales KPI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+{% include 'navbar.html' %}
+<main class="container">
+    <div class="dashboard-header assistant-header">
+        <div>
+            <p class="eyebrow">AI ANALYTICS COPILOT</p>
+            <p class="page-title">Business Analytics Assistant</p>
+            <p class="page-sub">Ask normal questions. Every answer is grounded in the active dataset.</p>
+        </div>
+    </div>
+    <div class="chat-shell">
+        <div class="chat-toolbar">
+            <div>
+                <strong>Conversation</strong>
+                <span>Answers use your active dataset; history lasts for this page session.</span>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="assistantClear">Clear conversation</button>
+        </div>
+        <div id="chatMessages" class="chat-messages">
+            <div class="chat-message assistant-message">
+                <div class="chat-avatar">AI</div>
+                <div class="chat-bubble">
+                    <strong>Analytics Assistant</strong>
+                    <p>Hello! I’m your Sales KPI assistant. Ask me a normal question about your data, or just say hello. I’ll explain how I reached each data-based answer.</p>
+                    <details class="assistant-steps" open>
+                        <summary>How I analyze your questions</summary>
+                        <ol>
+                            <li>Understand what you’re asking.</li>
+                            <li>Check the active dataset and the fields it contains.</li>
+                            <li>Calculate the relevant result from available data, then explain it.</li>
+                        </ol>
+                    </details>
+                </div>
+            </div>
+        </div>
+        <p id="assistantStatus" class="assistant-status" role="status" aria-live="polite"></p>
+        <div class="suggestion-chips">
+            <button type="button" data-question="Give me a business summary">Business summary</button>
+            <button type="button" data-question="What are the top 5 products?">Top 5 products</button>
+            <button type="button" data-question="Which region needs attention?">Weakest region</button>
+            <button type="button" data-question="Predict next month's sales">Next-month forecast</button>
+        </div>
+        <form id="assistantForm" class="chat-composer">
+            <input id="assistantQuestion" class="search-box" maxlength="500" placeholder="Ask anything about your sales data or how to use the app..." aria-label="Question" required>
+            <button class="btn btn-primary" type="submit">Send</button>
+        </form>
+    </div>
+</main>
+<footer>&#169; 2026 Sales KPI Analytics</footer>
+<script>
+const form = document.getElementById('assistantForm');
+const messages = document.getElementById('chatMessages');
+const input = document.getElementById('assistantQuestion');
+const sendButton = form.querySelector('button[type="submit"]');
+const clearButton = document.getElementById('assistantClear');
+const statusMessage = document.getElementById('assistantStatus');
+let assistantBusy = false;
+
+function addTimestamp(container) {
+    const time = document.createElement('time');
+    time.className = 'chat-timestamp';
+    time.dateTime = new Date().toISOString();
+    time.textContent = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'}).format(new Date());
+    container.append(time);
+}
+
+function appendMessage(role, text, options = {}) {
+    const message = document.createElement('div');
+    message.className = `chat-message ${role}-message`;
+    if (role === 'assistant') {
+        const avatar = document.createElement('div');
+        avatar.className = 'chat-avatar';
+        avatar.textContent = 'AI';
+        message.append(avatar);
+    }
+
+    const bubble = document.createElement('div');
+    bubble.className = 'chat-bubble';
+    const heading = document.createElement('strong');
+    heading.textContent = role === 'user' ? 'You' : 'Assistant';
+    const paragraph = document.createElement('p');
+    paragraph.textContent = text;
+    bubble.append(heading, paragraph);
+    addTimestamp(bubble);
+
+    if (role === 'assistant' && Array.isArray(options.steps) && options.steps.length) {
+        const details = document.createElement('details');
+        details.className = 'assistant-steps';
+        const summary = document.createElement('summary');
+        summary.textContent = 'How I worked this out';
+        const list = document.createElement('ol');
+        options.steps.forEach(step => {
+            const item = document.createElement('li');
+            const label = document.createElement('strong');
+            label.textContent = step.label || 'Step';
+            const detail = document.createElement('span');
+            detail.textContent = step.detail || '';
+            item.append(label, detail);
+            list.append(item);
+        });
+        details.append(summary, list);
+        bubble.append(details);
+    }
+
+    if (role === 'assistant' && Array.isArray(options.suggestions) && options.suggestions.length) {
+        const suggestions = document.createElement('div');
+        suggestions.className = 'assistant-inline-suggestions';
+        options.suggestions.slice(0, 3).forEach(question => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = question;
+            button.addEventListener('click', () => askQuestion(question));
+            suggestions.append(button);
+        });
+        bubble.append(suggestions);
+    }
+
+    if (role === 'assistant' && !options.error && text) {
+        const copyButton = document.createElement('button');
+        copyButton.type = 'button';
+        copyButton.className = 'chat-copy-button';
+        copyButton.textContent = 'Copy answer';
+        copyButton.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(text);
+                statusMessage.textContent = 'Answer copied.';
+            } catch (error) {
+                statusMessage.textContent = 'Could not copy the answer. Check clipboard permissions and retry.';
+            }
+        });
+        bubble.append(copyButton);
+    }
+
+    if (options.retryQuestion) {
+        const retryButton = document.createElement('button');
+        retryButton.type = 'button';
+        retryButton.className = 'chat-retry-button';
+        retryButton.textContent = 'Retry';
+        retryButton.addEventListener('click', () => askQuestion(options.retryQuestion));
+        bubble.append(retryButton);
+    }
+
+    message.append(bubble);
+    messages.append(message);
+    return message;
+}
+
+async function askQuestion(question) {
+    question = String(question || '').trim();
+    if (!question || assistantBusy) return;
+    assistantBusy = true;
+    sendButton.disabled = true;
+    clearButton.disabled = true;
+    document.querySelectorAll('[data-question]').forEach(button => { button.disabled = true; });
+    appendMessage('user', question);
+    input.value = '';
+    const typing = appendMessage('assistant', 'Reading your question and checking the active dataset…');
+    typing.classList.add('typing-message');
+    statusMessage.textContent = 'Working on your question…';
+    messages.scrollTop = messages.scrollHeight;
+    try {
+        const response = await fetch('/api/assistant', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({question})
+        });
+        const result = await response.json().catch(() => ({}));
+        typing.remove();
+        appendMessage(
+            'assistant',
+            result.message || (response.ok ? 'I could not generate an answer.' : 'The request could not be completed. Please retry.'),
+            {
+                steps: result.steps,
+                suggestions: result.data && result.data.suggestions,
+                error: !response.ok,
+                retryQuestion: !response.ok ? question : ''
+            }
+        );
+        statusMessage.textContent = response.ok ? '' : 'The request failed. You can retry it.';
+    } catch (error) {
+        typing.remove();
+        appendMessage('assistant', 'Could not reach the analytics service. Check your connection and retry.', {
+            error: true,
+            retryQuestion: question
+        });
+        statusMessage.textContent = 'Connection failed. You can retry the question.';
+    } finally {
+        assistantBusy = false;
+        sendButton.disabled = false;
+        clearButton.disabled = false;
+        document.querySelectorAll('[data-question]').forEach(button => { button.disabled = false; });
+    }
+    messages.scrollTop = messages.scrollHeight;
+}
+
+form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    askQuestion(input.value.trim());
+});
+document.querySelectorAll('[data-question]').forEach(button => {
+    button.addEventListener('click', () => askQuestion(button.dataset.question));
+});
+
+clearButton.addEventListener('click', async () => {
+    if (assistantBusy) return;
+    clearButton.disabled = true;
+    statusMessage.textContent = 'Clearing conversation context…';
+    try {
+        const response = await fetch('/api/assistant/clear', {method: 'POST'});
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Could not clear the conversation.');
+        messages.querySelectorAll('.chat-message:not(:first-child)').forEach(message => message.remove());
+        statusMessage.textContent = 'Conversation and follow-up context cleared.';
+        input.focus();
+    } catch (error) {
+        statusMessage.textContent = error.message || 'Could not clear the conversation. Please retry.';
+    } finally {
+        clearButton.disabled = false;
+    }
+});
+</script>
+</body>
+</html>

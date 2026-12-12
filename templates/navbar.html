@@ -1,0 +1,90 @@
+<header class="app-topbar">
+    <div class="topbar-inner">
+        <a href="/" class="topbar-brand" aria-label="Sales KPI home">
+            <span class="brand-mark" aria-hidden="true">&#128200;</span>
+            <span class="brand-copy"><strong>Sales KPI</strong><small>Intelligence</small></span>
+        </a>
+
+        <nav class="topnav-links" id="primaryNavigation" aria-label="Primary navigation">
+            <a href="/dashboard" class="{% if request.path == '/dashboard' and request.args.get('view') not in ['sales','graph','products'] %}active{% endif %}">Dashboard</a>
+            <a href="/" class="{% if request.path == '/' %}active{% endif %}">Home</a>
+            <a href="/upload" class="{% if request.path.startswith('/upload') or request.path.startswith('/select-mappings') %}active{% endif %}">Upload Data</a>
+            <a href="/dashboard?view=sales#salesAnalytics" class="{% if request.path == '/dashboard' and request.args.get('view') == 'sales' %}active{% endif %}">Sales Analytics</a>
+            <a href="/dashboard?view=products#productInsights" class="{% if request.path == '/dashboard' and request.args.get('view') == 'products' %}active{% endif %}">Product Insights</a>
+            <a href="/data" class="{% if request.path.startswith('/data') %}active{% endif %}">Data</a>
+            <a href="/advanced-pivot" class="{% if request.path == '/advanced-pivot' %}active{% endif %}">Pivot Table</a>
+            <a href="/ml" class="{% if request.path.startswith('/ml') %}active{% endif %}">ML Insights</a>
+            <a href="/assistant" class="{% if request.path.startswith('/assistant') %}active{% endif %}">AI Assistant</a>
+            <a href="/dashboard?view=graph#customGraphForm" class="{% if request.path == '/dashboard-graph' or (request.path == '/dashboard' and request.args.get('view') == 'graph') %}active{% endif %}">Custom Graphs</a>
+            <a href="/reports" class="{% if request.path.startswith('/reports') or request.path.startswith('/report') %}active{% endif %}">Reports</a>
+        </nav>
+
+        <div class="topbar-tools">
+            <div class="notification-wrap">
+                <button class="topbar-icon-button" id="notificationToggle" type="button"
+                        aria-controls="notificationPanel" aria-expanded="false" aria-label="Show notifications"
+                        title="Notifications">&#128276;</button>
+                <div class="notification-panel" id="notificationPanel" role="status" hidden>
+                    <strong>Workspace notifications</strong>
+                    <p>No new alerts. Visit Data to review the active dataset and validation details.</p>
+                    <a href="/data">Open Data Management</a>
+                </div>
+            </div>
+            <div class="topbar-profile" aria-label="Current profile: Sales Analyst">
+                <span class="profile-avatar" aria-hidden="true">SA</span>
+                <span class="profile-copy"><strong>Sales Analyst</strong><small>Workspace</small></span>
+            </div>
+            <button class="topbar-icon-button theme-toggle" id="themeToggle" type="button"
+                    aria-label="Switch to dark theme" title="Switch theme">&#9790;</button>
+        </div>
+    </div>
+</header>
+
+{% if request.endpoint != 'assistant_page' %}
+<a href="/assistant" class="assistant-fab" aria-label="Open Sales Intelligence AI" title="Ask Sales Intelligence AI">
+    <span aria-hidden="true">&#10022;</span><span>Ask AI</span>
+</a>
+{% endif %}
+
+<script>
+(function () {
+    const body = document.body;
+    const themeToggle = document.getElementById('themeToggle');
+    const notificationToggle = document.getElementById('notificationToggle');
+    const notificationPanel = document.getElementById('notificationPanel');
+
+    function setTheme(theme) {
+        const dark = theme === 'dark';
+        body.classList.toggle('dark-theme', dark);
+        localStorage.setItem('sales-kpi-theme', dark ? 'dark' : 'light');
+        themeToggle.innerHTML = dark ? '&#9788;' : '&#9790;';
+        themeToggle.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+        window.dispatchEvent(new Event('sales-kpi-theme-change'));
+    }
+
+    setTheme(localStorage.getItem('sales-kpi-theme') === 'dark' ? 'dark' : 'light');
+
+    themeToggle.addEventListener('click', function () {
+        setTheme(body.classList.contains('dark-theme') ? 'light' : 'dark');
+    });
+
+    notificationToggle.addEventListener('click', function () {
+        const expanded = notificationToggle.getAttribute('aria-expanded') === 'true';
+        notificationToggle.setAttribute('aria-expanded', String(!expanded));
+        notificationPanel.hidden = expanded;
+    });
+
+    document.addEventListener('click', function (event) {
+        if (!event.target.closest('.notification-wrap') && !notificationPanel.hidden) {
+            notificationPanel.hidden = true;
+            notificationToggle.setAttribute('aria-expanded', 'false');
+        }
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+            notificationPanel.hidden = true;
+            notificationToggle.setAttribute('aria-expanded', 'false');
+        }
+    });
+})();
+</script>

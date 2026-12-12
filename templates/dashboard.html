@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard – Sales KPI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+{% include 'navbar.html' %}
+
+<div class="container">
+    <div class="dashboard-header">
+        <div>
+            <p class="eyebrow">BUSINESS OVERVIEW</p>
+            <p class="page-title">Sales Command Center</p>
+            <p class="page-sub">Live performance, revenue drivers, and operational signals</p>
+        </div>
+        <div class="dashboard-status">
+            <span class="status-dot"></span>
+            <span>Active dataset</span>
+        </div>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+            <div class="flash {{ cat }}">{{ msg }}</div>
+        {% endfor %}
+    {% endwith %}
+
+    {% if kpi and kpi.get('total_orders', 0) > 0 %}
+
+
+        <form method="GET" action="/dashboard" class="filter-bar">
+            <span class="filter-title">&#128197; Filter by Date</span>
+            <label>From</label>
+            <input type="date" name="start_date" value="{{ start_date }}">
+            <label>To</label>
+            <input type="date" name="end_date" value="{{ end_date }}">
+            <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+            <a href="{{ url_for('report_pdf', start_date=start_date, end_date=end_date) }}" class="btn btn-success btn-sm">&#128190; Download report (PDF)</a>
+            <a href="{{ url_for('report_excel', start_date=start_date, end_date=end_date) }}" class="btn btn-primary btn-sm">&#128202; Export Excel</a>
+            <a href="/dashboard" class="btn btn-outline btn-sm">Reset</a>
+        </form>
+
+    <!-- KPI Cards -->
+    <div class="kpi-grid">
+        <div class="kpi-card" title="Sum of recorded transaction amounts">
+            <div class="kpi-icon purple">&#128176;</div>
+            <div><div class="kpi-label">Total Revenue</div>
+                <div class="kpi-value">₹{{ "{:,.0f}".format(kpi.get('total_sales', 0)) }}</div>
+                <div class="kpi-sub">Recorded sales amount</div>
+            </div>
+        </div>
+        <div class="kpi-card" title="Number of sales records in the selected date range">
+            <div class="kpi-icon green">&#128722;</div>
+            <div><div class="kpi-label">Total Orders</div>
+                <div class="kpi-value">{{ "{:,}".format(kpi.get('total_orders', 0)) }}</div>
+                <div class="kpi-sub">Transactions</div>
+            </div>
+        </div>
+        <div class="kpi-card" title="Profit is available only when the uploaded data includes profit values for every record">
+            <div class="kpi-icon yellow">&#128181;</div>
+            <div><div class="kpi-label">Total Profit</div>
+                <div class="kpi-value">{% if kpi.get('profit_available', false) %}₹{{ "{:,.0f}".format(kpi.get('total_profit', 0)) }}{% else %}N/A{% endif %}</div>
+                <div class="kpi-sub">{% if kpi.get('profit_available', false) %}From uploaded profit values{% else %}Profit data unavailable{% endif %}</div>
+            </div>
+        </div>
+        <div class="kpi-card" title="Total revenue divided by the number of sales records">
+            <div class="kpi-icon red">&#128200;</div>
+            <div><div class="kpi-label">Average Order Value</div>
+                <div class="kpi-value">{% if kpi.get('avg_order_value') is not none %}₹{{ "{:,.0f}".format(kpi.get('avg_order_value')) }}{% else %}N/A{% endif %}</div>
+                <div class="kpi-sub">Per transaction</div>
+            </div>
+        </div>
+        <div class="kpi-card" title="Compares revenue in two adjacent equal-length dated periods">
+            <div class="kpi-icon purple">&#128200;</div>
+            <div><div class="kpi-label">Revenue Growth</div>
+                <div class="kpi-value">{% if kpi.get('revenue_growth') is not none %}{{ "{:+.2f}".format(kpi.get('revenue_growth')) }}%{% else %}N/A{% endif %}</div>
+                <div class="kpi-sub">{{ kpi.get('revenue_growth_note', 'Prior period comparison') }}</div>
+            </div>
+        </div>
+        <div class="kpi-card" title="Profit divided by revenue; shown only when complete profit data is available">
+            <div class="kpi-icon green">&#128185;</div>
+            <div><div class="kpi-label">Profit Margin</div>
+                <div class="kpi-value">{% if kpi.get('profit_margin') is not none %}{{ "{:.2f}".format(kpi.get('profit_margin')) }}%{% else %}N/A{% endif %}</div>
+                <div class="kpi-sub">Profit ÷ revenue</div>
+            </div>
+        </div>
+        <div class="kpi-card" title="Distinct customers with records in the selected date range">
+            <div class="kpi-icon yellow">&#128101;</div>
+            <div><div class="kpi-label">Total Customers</div>
+                <div class="kpi-value">{{ "{:,}".format(kpi.get('total_customers', 0)) }}</div>
+                <div class="kpi-sub">Unique buyers</div>
+            </div>
+        </div>
+        <div class="kpi-card" title="Ranked by units sold when uploaded quantities are complete; otherwise ranked by revenue">
+            <div class="kpi-icon purple">&#127942;</div>
+            <div><div class="kpi-label">Top-Selling Product</div>
+                <div class="kpi-value">{% if best_product %}{{ best_product.product }}{% else %}N/A{% endif %}</div>
+                <div class="kpi-sub">
+                    {% if best_product %}
+                        {% if kpi.get('quantity_available') and best_product.get('quantity') is not none %}
+                            {{ "{:,.2f}".format(best_product.get('quantity')) }} units ·
+                        {% else %}
+                            Ranked by revenue ·
+                        {% endif %}
+                        ₹{{ "{:,.2f}".format(best_product.sales) }} revenue
+                    {% else %}
+                        No product data
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <section class="product-insights-card" id="productInsights" aria-labelledby="product-insights-title">
+        <div class="product-insights-heading">
+            <div>
+                <p class="eyebrow">PRODUCT BREAKDOWN</p>
+                <h2 id="product-insights-title">Product Consumption, Revenue &amp; Loss</h2>
+                <p>Shares are calculated from the active dataset and current date filter.</p>
+            </div>
+            <span class="product-insights-badge">{{ product_analytics|length }} products</span>
+        </div>
+        {% if product_analytics %}
+        <div class="product-insights-table-wrap">
+            <table class="product-insights-table">
+                <thead>
+                    <tr>
+                        <th>Product</th>
+                        <th>Units consumed</th>
+                        <th>Revenue generated</th>
+                        <th>Loss (% of revenue)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for product in product_analytics %}
+                    <tr>
+                        <td><strong>{{ product.product }}</strong></td>
+                        <td>
+                            {% if product.consumption_share is not none %}
+                                {{ "{:.2f}".format(product.consumption_share) }}%
+                            {% else %}<span class="metric-unavailable">N/A</span>{% endif %}
+                        </td>
+                        <td>
+                            {% if product.revenue_share is not none %}
+                                {{ "{:.2f}".format(product.revenue_share) }}%
+                            {% else %}<span class="metric-unavailable">N/A</span>{% endif %}
+                        </td>
+                        <td>
+                            {% if product.loss_share is not none %}
+                                <span class="{% if product.loss_share > 0 %}loss-value{% else %}no-loss-value{% endif %}">
+                                    {{ "{:.2f}".format(product.loss_share) }}%
+                                </span>
+                            {% else %}<span class="metric-unavailable">N/A</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="product-insights-note">
+            Consumption share = product quantity ÷ total quantity. Revenue share = product revenue ÷ total revenue.
+            Loss share = negative product profit ÷ product revenue; N/A means required source values are missing or the denominator is zero.
+        </p>
+        {% else %}
+        <p class="product-insights-empty">No product records are available for this date range.</p>
+        {% endif %}
+    </section>
+
+    <!-- Charts Row 1 -->
+    <div class="charts-grid" id="salesAnalytics">
+        <div class="chart-card">
+            <h3>&#128200; Sales Over Time</h3>
+            <canvas id="lineChart"></canvas>
+        </div>
+        <div class="chart-card">
+            <h3>&#127758; Sales by Region</h3>
+            <canvas id="pieChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Charts Row 2 -->
+    <div class="charts-row2">
+        <div class="chart-card">
+            <h3>&#128230; Top Products by Sales</h3>
+            <canvas id="barChart"></canvas>
+        </div>
+        <div class="chart-card">
+            <h3>&#128666; Orders Count by Product</h3>
+            <canvas id="ordersChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Charts Row 3 -->
+    <div class="charts-row2">
+        <div class="chart-card">
+            <h3>&#128101; Top 5 Customers by Revenue</h3>
+            <canvas id="topCustomersChart"></canvas>
+        </div>
+        <div class="chart-card">
+            <h3>&#128197; Monthly Sales Trend</h3>
+            <canvas id="monthlyChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Charts Row 4 -->
+    <div class="charts-row2">
+        <div class="chart-card">
+            <h3>&#127758; Region vs Avg Order Value</h3>
+            <canvas id="regionAvgChart"></canvas>
+        </div>
+        <div class="chart-card">
+            <h3>&#128181; Avg Sale Value by Product</h3>
+            <canvas id="avgProductChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Charts Row 5 -->
+    <div class="charts-row2">
+        <div class="chart-card">
+            <h3>&#127758; Orders Count by Region</h3>
+            <canvas id="regionOrdersChart"></canvas>
+        </div>
+        <div class="chart-card">
+            <h3>&#128202; Revenue vs Profit by Month</h3>
+            <canvas id="profitTrendChart"></canvas>
+        </div>
+    </div>
+    <div class="charts-row2">
+        <div class="chart-card">
+            <h3>&#128230; Category Performance</h3>
+            <canvas id="categoryChart"></canvas>
+        </div>
+        <div class="chart-card">
+            <h3>&#127942; Performance Leaders</h3>
+            {% if best_product %}<p><strong>Best Product:</strong> {{ best_product.product }} — ₹{{ "{:,.0f}".format(best_product.sales) }}</p>{% endif %}
+            {% if best_category %}<p><strong>Best Category:</strong> {{ best_category.category }} — ₹{{ "{:,.0f}".format(best_category.revenue) }}</p>{% endif %}
+            {% if best_region %}<p><strong>Best Region:</strong> {{ best_region.region }} — ₹{{ "{:,.0f}".format(best_region.sales) }}</p>{% endif %}
+        </div>
+    </div>
+
+    <!-- Custom Graph (X/Y axis selection) -->
+    <div class="chart-card" style="margin-bottom:2rem;">
+        <h3>&#128200; Custom Graph Generator</h3>
+        <p class="custom-graph-description">
+            Choose axes, aggregation, chart style, and optional filters. The chart refreshes without reloading the dashboard.
+        </p>
+        <form method="GET" action="/dashboard-graph" class="custom-graph-form" id="customGraphForm">
+            <div class="custom-graph-controls">
+                <label>
+                    <span class="field-label">X axis</span>
+                    <select name="x_axis" required>
+                        {% set _x_opts = graph_dimensions|default(['date','product','region','customer_name','category','amount','profit','quantity']) %}
+                        {% for v in _x_opts %}
+                            <option value="{{ v }}" {% if custom_graph and custom_graph.get('x_axis') == v %}selected{% endif %}>{{ v.replace('_',' ').title() }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label>
+                    <span class="field-label">Y axis</span>
+                    <select name="y_axis" required>
+                        {% set _y_opts = graph_metrics|default(['amount','profit','quantity']) %}
+                        {% for v in _y_opts %}
+                            <option value="{{ v }}" {% if custom_graph and custom_graph.get('source_y_axis', custom_graph.get('y_axis')) == v %}selected{% endif %}>{{ v.replace('_',' ')|title }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label>
+                    <span class="field-label">Aggregation</span>
+                    <select name="aggregation">
+                        {% for value, label in [('sum','Sum'),('avg','Average'),('count','Count records')] %}
+                        <option value="{{ value }}" {% if custom_graph and custom_graph.get('aggregation') == value %}selected{% elif not custom_graph and value == 'sum' %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label>
+                    <span class="field-label">Chart</span>
+                    <select name="chart_type">
+                        {% for v in ['bar','line','pie','doughnut','area','scatter'] %}
+                        <option value="{{ v }}" {% if custom_graph and custom_graph.get('chart_type') == v %}selected{% endif %}>{{ v|title }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>
+                    <span class="field-label">Filter field</span>
+                    <select name="filter_column">
+                        <option value="">No additional filter</option>
+                        {% for v in graph_filter_options|default([]) %}
+                        <option value="{{ v }}" {% if custom_graph and custom_graph.get('filter_column') == v %}selected{% endif %}>{{ v.replace('_',' ')|title }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>
+                    <span class="field-label">Filter value (exact match)</span>
+                    <input type="text" name="filter_value" placeholder="Optional exact product, region, or customer" value="{{ custom_graph.get('filter_value', '') if custom_graph else '' }}">
+                </label>
+                <div class="custom-graph-actions">
+                    <button type="submit" class="btn btn-primary" id="customGraphSubmit">Generate Graph</button>
+                    {% if start_date %}<input type="hidden" name="start_date" value="{{ start_date }}">{% endif %}
+                    {% if end_date %}<input type="hidden" name="end_date" value="{{ end_date }}">{% endif %}
+                </div>
+            </div>
+        </form>
+
+        <div id="customGraphStatus" class="flash" style="display:none;margin-top:1rem;"></div>
+        <div style="margin-top:1.2rem;">
+            <canvas id="customGraphCanvas"></canvas>
+        </div>
+    </div>
+
+    <script id="customChartData" type="application/json">
+    {{ custom_graph_payload | default('{}') | tojson | safe }}
+    </script>
+
+    <script>
+    window.SALES_CHART_COLORS = ['#4f46e5','#7c3aed','#a855f7','#10b981','#f59e0b','#ef4444','#3b82f6','#ec4899','#14b8a6','#f97316'];
+    window.refreshSalesChartTheme = function () {
+        if (!window.Chart) return;
+        const dark = document.body.classList.contains('dark-theme');
+        window.salesChartTextColor = dark ? '#e2e8f0' : '#475569';
+        window.salesChartGridColor = dark ? 'rgba(148,163,184,.24)' : '#e2e8f0';
+        Chart.defaults.color = window.salesChartTextColor;
+        Chart.defaults.borderColor = window.salesChartGridColor;
+        Object.values(Chart.instances).forEach(chart => {
+            Object.values(chart.options.scales || {}).forEach(scale => {
+                if (scale.ticks) scale.ticks.color = window.salesChartTextColor;
+                if (scale.grid) scale.grid.color = window.salesChartGridColor;
+            });
+            const legendLabels = chart.options.plugins?.legend?.labels;
+            if (legendLabels) legendLabels.color = window.salesChartTextColor;
+            chart.update('none');
+        });
+    };
+    window.refreshSalesChartTheme();
+    window.addEventListener('sales-kpi-theme-change', window.refreshSalesChartTheme);
+
+    const customChartDataEl = document.getElementById('customChartData');
+    let customChartData = {};
+    if (customChartDataEl) {
+        try { customChartData = JSON.parse(customChartDataEl.textContent || '{}'); } catch (e) { customChartData = {}; }
+    }
+
+    let customGraphChart = null;
+    function buildCustomGraph(data) {
+        const canvas = document.getElementById('customGraphCanvas');
+        if (!canvas) return;
+        const chartData = data || customChartData;
+        const labels = chartData.labels || [];
+        const values = chartData.values || [];
+        const chartType = chartData.chart_type || 'bar';
+        const renderedType = chartType === 'area' ? 'line' : chartType;
+        const circular = chartType === 'pie' || chartType === 'doughnut';
+        const status = document.getElementById('customGraphStatus');
+        if (!chartData.success) {
+            if (chartData.error) {
+                status.textContent = chartData.error;
+                status.className = 'flash error';
+                status.style.display = 'flex';
+            }
+            return;
+        }
+        if (chartData.excluded_rows) {
+            status.textContent = `Chart generated. ${chartData.excluded_rows} row(s) with missing axis or metric values were excluded.`;
+            status.className = 'flash success';
+            status.style.display = 'flex';
+        } else {
+            status.textContent = '';
+            status.style.display = 'none';
+        }
+        if (customGraphChart) customGraphChart.destroy();
+        const dataset = chartType === 'scatter'
+            ? [{label: chartData.y_axis, data: chartData.points || [], backgroundColor: '#4f46e5'}]
+            : [{
+                label: chartData.y_axis,
+                data: values,
+                backgroundColor: circular ? window.SALES_CHART_COLORS : '#4f46e5',
+                borderRadius: chartType === 'bar' ? 8 : 0,
+                fill: chartType === 'area'
+            }];
+        customGraphChart = new Chart(canvas, {
+            type: renderedType,
+            data: {
+                labels: chartType === 'scatter' ? undefined : labels,
+                datasets: dataset
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: circular } },
+                scales: {
+                    ...(circular ? {} : {
+                        y: { grid: { color: window.salesChartGridColor }, beginAtZero: true },
+                        x: { grid: { display: false }, ticks: { color: window.salesChartTextColor } }
+                    })
+                }
+            }
+        });
+    }
+
+    buildCustomGraph(customChartData);
+    const graphForm = document.getElementById('customGraphForm');
+    let graphRequestActive = false;
+    graphForm?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (graphRequestActive) return;
+        graphRequestActive = true;
+        const button = document.getElementById('customGraphSubmit');
+        const status = document.getElementById('customGraphStatus');
+        button.disabled = true;
+        button.textContent = 'Building chart…';
+        status.textContent = 'Querying the selected fields…';
+        status.className = 'flash';
+        status.style.display = 'flex';
+        try {
+            const params = new URLSearchParams(new FormData(graphForm));
+            const response = await fetch('/api/custom-graph?' + params.toString(), {headers: {'Accept': 'application/json'}});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Unable to build this chart.');
+            customChartData = result;
+            buildCustomGraph(result);
+        } catch (error) {
+            status.textContent = error.message || 'Unable to build this chart. Please retry.';
+            status.className = 'flash error';
+            status.style.display = 'flex';
+        } finally {
+            graphRequestActive = false;
+            button.disabled = false;
+            button.textContent = 'Generate Graph';
+        }
+    });
+    </script>
+
+    <script id="chartData" type="application/json">
+    {
+
+        "salesTime": {{ sales_time | tojson | safe }},
+        "salesProduct": {{ sales_product | tojson | safe }},
+        "salesRegion": {{ sales_region | tojson | safe }},
+        "topCustomers": {{ top_customers | tojson | safe }},
+        "monthlySales": {{ monthly_sales | tojson | safe }},
+        "productOrders": {{ product_orders | tojson | safe }},
+        "avgByProduct": {{ avg_by_product | tojson | safe }},
+        "regionOrders": {{ region_orders | tojson | safe }},
+        "regionAvg": {{ region_avg | default([]) | tojson | safe }},
+        "categoryPerformance": {{ category_performance | default([]) | tojson | safe }},
+        "profitTrend": {{ profit_trend | default([]) | tojson | safe }}
+    }
+    </script>
+
+    <script>
+    var chartData = JSON.parse(document.getElementById('chartData').textContent);
+    var salesTimeData    = chartData.salesTime;
+    var salesProductData = chartData.salesProduct;
+    var salesRegionData  = chartData.salesRegion;
+    var topCustomers     = chartData.topCustomers;
+    var monthlySales     = chartData.monthlySales;
+    var productOrders    = chartData.productOrders;
+    var avgByProduct     = chartData.avgByProduct;
+    var regionOrders     = chartData.regionOrders;
+    var regionAvg        = chartData.regionAvg;
+    var categoryPerformance = chartData.categoryPerformance;
+    var profitTrend = chartData.profitTrend;
+
+    const COLORS = window.SALES_CHART_COLORS;
+
+    // Line Chart - Sales Over Time
+    new Chart(document.getElementById('lineChart'), {
+        type: 'line',
+        data: {
+            labels: salesTimeData.map(d => d.date),
+            datasets: [{
+                label: 'Sales (₹)',
+                data: salesTimeData.map(d => d.sales),
+                borderColor: '#10b981',
+                borderWidth: 3,
+                backgroundColor: function(ctx) {
+                    var gradient = ctx.chart.ctx.createLinearGradient(0, 0, 0, 300);
+                    gradient.addColorStop(0, 'rgba(16,185,129,0.35)');
+                    gradient.addColorStop(1, 'rgba(16,185,129,0.01)');
+                    return gradient;
+                },
+                fill: true, tension: 0.5, pointRadius: 0,
+                pointHoverRadius: 6, pointHoverBackgroundColor: '#10b981',
+                pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2
+            }]
+        },
+        options: {
+            responsive: true,
+            interaction: { intersect: false, mode: 'index' },
+            plugins: { legend: { display: false } },
+            scales: {
+                y: { grid: { color: window.salesChartGridColor }, ticks: { color: window.salesChartTextColor } },
+                x: { grid: { display: false }, ticks: { color: window.salesChartTextColor, maxTicksLimit: 8 } }
+            }
+        }
+    });
+
+    // Bar Chart - Top Products
+    new Chart(document.getElementById('barChart'), {
+        type: 'bar',
+        data: {
+            labels: salesProductData.map(d => d.product),
+            datasets: [{
+                label: 'Sales (₹)',
+                data: salesProductData.map(d => d.sales),
+                backgroundColor: COLORS, borderRadius: 8, borderSkipped: false
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { y: { grid: { color: window.salesChartGridColor } }, x: { grid: { display: false } } }
+        }
+    });
+
+    // Pie Chart - Sales by Region
+    new Chart(document.getElementById('pieChart'), {
+        type: 'pie',
+        data: {
+            labels: salesRegionData.map(d => d.region),
+            datasets: [{ data: salesRegionData.map(d => d.sales), backgroundColor: COLORS, borderWidth: 3, borderColor: '#fff' }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { position: 'bottom', labels: { padding: 15, font: { size: 12 } } } }
+        }
+    });
+
+    // Doughnut Chart - Sales Distribution
+    // Horizontal Bar - Top 5 Customers
+    new Chart(document.getElementById('topCustomersChart'), {
+        type: 'bar',
+        data: {
+            labels: topCustomers.map(d => d.customer_name),
+            datasets: [{
+                label: 'Revenue (₹)',
+                data: topCustomers.map(d => d.total),
+                backgroundColor: ['#4f46e5','#7c3aed','#a855f7','#10b981','#f59e0b'],
+                borderRadius: 8, borderSkipped: false
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { x: { grid: { color: window.salesChartGridColor } }, y: { grid: { display: false } } }
+        }
+    });
+
+    // Line Chart - Monthly Sales Trend
+    new Chart(document.getElementById('monthlyChart'), {
+        type: 'line',
+        data: {
+            labels: monthlySales.map(d => d.month),
+            datasets: [{
+                label: 'Monthly Sales (₹)',
+                data: monthlySales.map(d => d.sales),
+                borderColor: '#4f46e5', borderWidth: 3,
+                backgroundColor: 'rgba(79,70,229,0.15)',
+                fill: true, tension: 0.4,
+                pointRadius: 5, pointBackgroundColor: '#4f46e5'
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { y: { grid: { color: window.salesChartGridColor } }, x: { grid: { display: false } } }
+        }
+    });
+
+    // Bar Chart - Orders Count by Product
+    new Chart(document.getElementById('ordersChart'), {
+        type: 'bar',
+        data: {
+            labels: productOrders.map(d => d.product),
+            datasets: [{
+                label: 'Orders',
+                data: productOrders.map(d => d.orders),
+                backgroundColor: COLORS, borderRadius: 8, borderSkipped: false
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { y: { grid: { color: window.salesChartGridColor } }, x: { grid: { display: false } } }
+        }
+    });
+
+    // Radar Chart - Region Avg Order Value
+    new Chart(document.getElementById('regionAvgChart'), {
+        type: 'radar',
+        data: {
+            labels: regionAvg.map(d => d.region),
+            datasets: [{
+                label: 'Avg Sales (₹)',
+                data: regionAvg.map(d => d.avg_sale),
+                backgroundColor: 'rgba(79,70,229,0.2)',
+                borderColor: '#4f46e5', borderWidth: 2,
+                pointBackgroundColor: '#4f46e5'
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { r: { grid: { color: window.salesChartGridColor }, ticks: { color: window.salesChartTextColor } } }
+        }
+    });
+
+    // Bar Chart - Avg Sale Value by Product
+    new Chart(document.getElementById('avgProductChart'), {
+        type: 'bar',
+        data: {
+            labels: avgByProduct.map(d => d.product),
+            datasets: [{
+                label: 'Avg Sale (₹)',
+                data: avgByProduct.map(d => d.avg_sale),
+                backgroundColor: ['#10b981','#4f46e5','#f59e0b','#ef4444','#7c3aed'],
+                borderRadius: 8, borderSkipped: false
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { y: { grid: { color: window.salesChartGridColor } }, x: { grid: { display: false } } }
+        }
+    });
+
+    // Pie Chart - Orders Count by Region
+    new Chart(document.getElementById('regionOrdersChart'), {
+        type: 'pie',
+        data: {
+            labels: regionOrders.map(d => d.region),
+            datasets: [{
+                data: regionOrders.map(d => d.orders),
+                backgroundColor: ['#4f46e5','#10b981','#f59e0b','#ef4444'],
+                borderWidth: 3, borderColor: '#fff'
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { position: 'bottom', labels: { padding: 15, font: { size: 12 } } } }
+        }
+    });
+
+    if (document.getElementById('profitTrendChart')) {
+        new Chart(document.getElementById('profitTrendChart'), {
+            type: 'line',
+            data: {
+                labels: profitTrend.map(d => d.month),
+                datasets: [
+                    {label:'Revenue (₹)',data:profitTrend.map(d=>d.revenue),borderColor:'#4f46e5',backgroundColor:'rgba(79,70,229,.10)',fill:true,tension:.35},
+                    {label:'Profit (₹)',data:profitTrend.map(d=>d.profit),borderColor:'#10b981',backgroundColor:'rgba(16,185,129,.08)',fill:true,tension:.35}
+                ]
+            },
+            options:{responsive:true,interaction:{intersect:false,mode:'index'},plugins:{legend:{position:'bottom'}}}
+        });
+    }
+
+    if (document.getElementById('categoryChart')) {
+        new Chart(document.getElementById('categoryChart'), {
+            type: 'bar',
+            data:{
+                labels:categoryPerformance.map(d=>d.category),
+                datasets:[
+                    {label:'Revenue (₹)',data:categoryPerformance.map(d=>d.revenue),backgroundColor:'#4f46e5',borderRadius:8},
+                    {label:'Profit (₹)',data:categoryPerformance.map(d=>d.profit),backgroundColor:'#10b981',borderRadius:8}
+                ]
+            },
+            options:{responsive:true,plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:true}}}
+        });
+    }
+    </script>
+
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-icon">&#128202;</div>
+        <h3>No Data Yet</h3>
+        <p>Upload a CSV file or load sample data to see your dashboard.</p>
+        <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;">
+            <a href="/upload" class="btn btn-primary">&#128228; Upload CSV</a>
+        </div>
+
+    </div>
+    {% endif %}
+</div>
+
+<footer>&#169; 2026 Sales KPI Analytics</footer>
+</body>
+</html>

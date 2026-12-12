@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ML Insights – Sales KPI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+    window.renderMlChart = function (canvas, config) {
+        if (!canvas) return null;
+        if (typeof Chart === 'function') return new Chart(canvas, config);
+
+        const datasets = config.data.datasets || [];
+        const labels = config.data.labels || [];
+        const entries = datasets.flatMap(dataset => (dataset.data || [])
+            .map((point, index) => {
+                if (point === null || point === undefined) return null;
+                const value = typeof point === 'number'
+                    ? point
+                    : Number(typeof point === 'object' ? point.y ?? point.r ?? 0 : point);
+                const pointLabel = labels[index] || (typeof point === 'object'
+                    ? point.label || (point.x !== undefined ? `Frequency ${point.x}` : `Item ${index + 1}`)
+                    : `Item ${index + 1}`);
+                return {label: `${dataset.label || 'Series'} · ${pointLabel}`, value};
+            })
+            .filter(entry => entry && Number.isFinite(entry.value))
+            .slice(0, 20));
+        const fallback = document.createElement('div');
+        fallback.className = 'ml-chart-fallback';
+        if (!entries.length) {
+            fallback.textContent = 'No chart data is available.';
+        } else {
+            const maxValue = Math.max(...entries.map(entry => Math.abs(entry.value)), 1);
+            entries.forEach(entry => {
+                const row = document.createElement('div');
+                row.className = 'ml-chart-fallback-row';
+                const label = document.createElement('span');
+                label.textContent = entry.label;
+                const track = document.createElement('span');
+                track.className = 'ml-chart-fallback-track';
+                const bar = document.createElement('span');
+                bar.className = 'ml-chart-fallback-bar';
+                bar.style.width = `${Math.max(2, Math.abs(entry.value) / maxValue * 100)}%`;
+                track.appendChild(bar);
+                const value = document.createElement('strong');
+                value.textContent = `₹${entry.value.toLocaleString(undefined, {maximumFractionDigits: 2})}`;
+                row.append(label, track, value);
+                fallback.appendChild(row);
+            });
+        }
+        canvas.replaceWith(fallback);
+        return null;
+    };
+    </script>
+</head>
+<body>
+
+{% include 'navbar.html' %}
+
+<div class="container">
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+            <div class="flash {{ cat }}">{{ msg }}</div>
+        {% endfor %}
+    {% endwith %}
+
+    <div id="mlLoading" class="chart-card" style="display:none;margin-bottom:1.5rem;text-align:center;">
+        <div style="font-size:2rem;">&#9881;</div>
+        <strong>Processing ML insights…</strong>
+        <p class="muted-copy">Validating data and generating cached forecasts.</p>
+    </div>
+    <div id="mlApiError" class="flash error" style="display:none;"></div>
+
+    {% if ml_status and ml_status.success %}
+    <div class="ml-hero">
+        <div>
+            <p class="eyebrow" style="color:#c7d2fe;">MODEL WORKSPACE</p>
+            <h2>&#129302; ML Insights Engine</h2>
+            <p>Validated results from the active dataset, with held-out forecast metrics and grounded customer/anomaly analysis.</p>
+            <span class="ml-badge">{{ ml_status.data.row_count }} cleaned rows analysed &nbsp;&bull;&nbsp; {{ ml_status.data.duplicate_rows_removed }} duplicate rows removed</span>
+            <div class="ml-stage-actions">
+                <span>Fast insights ready</span>
+                <button type="button" class="btn btn-white btn-sm" id="advancedAnalysisButton">Run advanced analysis</button>
+            </div>
+        </div>
+        <div style="text-align:center;">
+            <div style="font-size:4rem;">&#9881;</div>
+            <div style="opacity:.8;font-size:.85rem;">Production pipeline</div>
+        </div>
+    </div>
+    <div class="ml-timing-strip">
+        {% for label, key in [('Load','dataset_loading_seconds'),('Preprocess','preprocessing_seconds'),('Features','feature_engineering_seconds'),('Train','model_training_seconds'),('Predict','prediction_seconds'),('Pipeline','pipeline_seconds')] %}
+        <div><span>{{ label }}</span><strong>{{ ml_status.data.timings.get(key, 0) }}s</strong></div>
+        {% endfor %}
+        <div><span>Cache</span><strong>{{ 'hit' if ml_status.data.timings.get('cache_hit') else 'fresh' }}</strong></div>
+    </div>
+    <div id="advancedAnalysisStatus" class="flash" style="display:none;"></div>
+    <div id="advancedAnalysisResults" style="display:none;" class="charts-row2"></div>
+    {% endif %}
+
+    {% if ml_status and ml_status.success %}
+    {% set forecast = ml_status.data.forecast %}
+    {% if forecast.available %}
+    <div class="charts-row2" style="margin-bottom:2rem;">
+        <div class="chart-card">
+            <h3>&#128200; 30-Day Revenue Forecast</h3>
+            <canvas id="forecastChart"></canvas>
+        </div>
+        <div class="chart-card">
+            <h3>&#128202; Model Performance</h3>
+            <div class="metric-grid">
+                {% for name, value in forecast.metrics.items() %}
+                <div class="metric-tile">
+                    <div class="metric-name">{{ name }}</div>
+                    <strong class="metric-value">{{ value if value is not none else 'N/A' }}</strong>
+                </div>
+                {% endfor %}
+            </div>
+            <p class="muted-copy metric-note">
+                Genuine held-out test-set metrics. R² can be negative for poor forecasts.
+            </p>
+        </div>
+    </div>
+    <script id="forecastData" type="application/json">
+    {{ forecast | tojson | safe }}
+    </script>
+    <script>
+    const forecastEl = document.getElementById('forecastData');
+    if (forecastEl) {
+        const forecast = JSON.parse(forecastEl.textContent);
+        const heldOut = forecast.actual_vs_predicted || [];
+        const future = forecast.forecast || [];
+        const labels = heldOut.map(item => item.date).concat(future.map(item => item.date));
+        window.renderMlChart(document.getElementById('forecastChart'), {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: 'Actual held-out revenue (₹)',
+                        data: heldOut.map(item => item.actual).concat(future.map(() => null)),
+                        borderColor: '#10b981',
+                        pointRadius: 2,
+                        tension: .3
+                    },
+                    {
+                        label: 'Held-out prediction (₹)',
+                        data: heldOut.map(item => item.predicted).concat(future.map(() => null)),
+                        borderColor: '#f59e0b',
+                        borderDash: [5, 5],
+                        pointRadius: 2,
+                        tension: .3
+                    },
+                    {
+                        label: 'Future predicted revenue (₹)',
+                        data: heldOut.map(() => null).concat(future.map(item => item.predicted_revenue)),
+                        borderColor: '#4f46e5',
+                        backgroundColor: 'rgba(79,70,229,.12)',
+                        fill: true,
+                        pointRadius: 2,
+                        tension: .3
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {intersect: false, mode: 'index'},
+                plugins: {legend: {position: 'bottom'}},
+                scales: {y: {beginAtZero: true}}
+            }
+        });
+    }
+    </script>
+    {% endif %}
+    {% endif %}
+
+    {% if ml_status and ml_status.success %}
+    {% set visualizations = ml_status.data.visualizations %}
+    <div class="charts-row2" style="margin-bottom:2rem;">
+        {% if visualizations.monthly_revenue %}
+        <div class="chart-card">
+            <h3>&#128200; Monthly Revenue Trend</h3>
+            <canvas id="monthlyRevenueChart"></canvas>
+        </div>
+        {% endif %}
+        {% if visualizations.product_revenue %}
+        <div class="chart-card">
+            <h3>&#128722; Top Products by Revenue</h3>
+            <canvas id="productRevenueChart"></canvas>
+        </div>
+        {% endif %}
+        {% if visualizations.region_revenue %}
+        <div class="chart-card">
+            <h3>&#127758; Revenue by Region</h3>
+            <canvas id="regionRevenueChart"></canvas>
+        </div>
+        {% endif %}
+        {% if visualizations.weekday_revenue %}
+        <div class="chart-card">
+            <h3>&#128197; Revenue by Weekday</h3>
+            <canvas id="weekdayRevenueChart"></canvas>
+        </div>
+        {% endif %}
+    </div>
+    <script id="mlVisualizationData" type="application/json">
+    {{ visualizations | tojson | safe }}
+    </script>
+    <script>
+    const visualizations = JSON.parse(document.getElementById('mlVisualizationData').textContent);
+    function renderSummaryChart(canvasId, values, type, label, color, indexAxis) {
+        if (!values || !values.length) return;
+        window.renderMlChart(document.getElementById(canvasId), {
+            type,
+            data: {
+                labels: values.map(item => item.label),
+                datasets: [{
+                    label,
+                    data: values.map(item => item.value),
+                    backgroundColor: color,
+                    borderColor: color,
+                    borderWidth: 2,
+                    fill: type === 'line',
+                    tension: .3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                indexAxis: indexAxis || 'x',
+                plugins: {legend: {display: type === 'doughnut', position: 'bottom'}},
+                scales: type === 'doughnut' ? {} : {y: {beginAtZero: true}}
+            }
+        });
+    }
+    renderSummaryChart('monthlyRevenueChart', visualizations.monthly_revenue, 'line', 'Revenue (₹)', '#6d28d9');
+    renderSummaryChart('productRevenueChart', visualizations.product_revenue, 'bar', 'Revenue (₹)', '#10b981', 'y');
+    renderSummaryChart('regionRevenueChart', visualizations.region_revenue, 'doughnut', 'Revenue (₹)', ['#6d28d9', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444']);
+    renderSummaryChart('weekdayRevenueChart', visualizations.weekday_revenue, 'bar', 'Revenue (₹)', '#4f46e5');
+    </script>
+    {% endif %}
+
+    {% if ml_status and ml_status.success %}
+    {% set anomalies = ml_status.data.anomaly_detection %}
+    <div class="charts-row2" style="margin-bottom:2rem;">
+        <div class="chart-card">
+            <h3>&#9888; Daily Sales Anomalies</h3>
+            {% if anomalies.available %}
+            <div class="anomaly-callout">
+                <strong>{{ anomalies.anomaly_count }}</strong>
+                <span>unusual days detected by {{ anomalies.model }}</span>
+            </div>
+            {% if anomalies.anomalies %}
+            <div class="anomaly-list">
+                {% for item in anomalies.anomalies[:6] %}
+                <div><span>{{ item.date }}</span><strong>₹{{ "{:,.0f}".format(item.revenue) }}</strong></div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% else %}
+            <p class="muted-copy">{{ anomalies.reason }}</p>
+            {% endif %}
+        </div>
+        <div class="chart-card">
+            <h3>&#128161; AI Recommendations</h3>
+            {% if ml_status.data.recommendations %}
+            {% for recommendation in ml_status.data.recommendations %}
+            <div class="recommendation-row"><span></span><p>{{ recommendation }}</p></div>
+            {% endfor %}
+            {% else %}
+            <p class="muted-copy">No recommendations are available until the pipeline has enough valid data.</p>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if clusters %}
+
+    {% set high_list   = clusters | selectattr('segment','equalto','High Value')   | list %}
+    {% set medium_list = clusters | selectattr('segment','equalto','Medium Value') | list %}
+    {% set low_list    = clusters | selectattr('segment','equalto','Low Value')    | list %}
+    {% set total = clusters | length %}
+
+    <!-- Hero Banner -->
+    <div class="ml-hero">
+        <div>
+            <h2>&#129302; Customer Segmentation</h2>
+            <p>Using <strong>K-Means Machine Learning</strong>, your {{ total }} customers have been automatically grouped into 3 segments based on how much they spend and how often they buy.</p>
+            <span class="ml-badge">&#128200; K-Means Clustering &nbsp;&bull;&nbsp; 3 Segments &nbsp;&bull;&nbsp; {{ total }} Customers Analysed</span>
+        </div>
+        <div style="text-align:center;">
+            <div style="font-size:5rem;">&#129302;</div>
+            <div style="opacity:.8;font-size:.9rem;margin-top:.5rem;">AI-Powered Analysis</div>
+        </div>
+    </div>
+
+    <!-- Segment Summary Cards -->
+    <div class="segment-cards">
+        <div class="seg-card high">
+            <div class="seg-icon">&#128081;</div>
+            <div class="seg-count">{{ high_list | length }}</div>
+            <div class="seg-label">High Value</div>
+            <div class="seg-desc">Top spenders &amp; frequent buyers<br>Reward &amp; retain these customers</div>
+        </div>
+        <div class="seg-card medium">
+            <div class="seg-icon">&#11088;</div>
+            <div class="seg-count">{{ medium_list | length }}</div>
+            <div class="seg-label">Medium Value</div>
+            <div class="seg-desc">Regular buyers with growth potential<br>Engage with offers &amp; promotions</div>
+        </div>
+        <div class="seg-card low">
+            <div class="seg-icon">&#127807;</div>
+            <div class="seg-count">{{ low_list | length }}</div>
+            <div class="seg-label">Low Value</div>
+            <div class="seg-desc">Occasional or new buyers<br>Nurture with onboarding campaigns</div>
+        </div>
+    </div>
+
+    <!-- Plot + Insights -->
+    <div class="ml-grid">
+        <div class="cluster-plot">
+            <h3>&#128200; Cluster Scatter Plot (K-Means)</h3>
+            <p class="muted-copy">Each dot = one customer. X-axis = how often they buy. Y-axis = how much they spend.</p>
+            <img src="{{ url_for('static', filename='cluster_plot.png') }}?v={{ range(1,99999)|random }}" alt="Cluster Plot">
+        </div>
+
+        <div class="insight-box">
+            <h3>&#128161; What This Means For You</h3>
+
+            <div class="insight-item high">
+                <div class="insight-dot high"></div>
+                <div>
+                    <div class="insight-title">&#128081; High Value Customers ({{ high_list|length }})</div>
+                    <div class="insight-desc">These are your best customers. They buy frequently and spend the most. Give them loyalty rewards, early access to new products, and VIP treatment to keep them coming back.</div>
+                </div>
+            </div>
+
+            <div class="insight-item medium">
+                <div class="insight-dot medium"></div>
+                <div>
+                    <div class="insight-title">&#11088; Medium Value Customers ({{ medium_list|length }})</div>
+                    <div class="insight-desc">These customers buy regularly but haven't reached their full potential. Target them with discount offers, bundle deals, and personalised recommendations to move them up.</div>
+                </div>
+            </div>
+
+            <div class="insight-item low">
+                <div class="insight-dot low"></div>
+                <div>
+                    <div class="insight-title">&#127807; Low Value Customers ({{ low_list|length }})</div>
+                    <div class="insight-desc">These are occasional or new buyers. Use welcome campaigns, first-purchase discounts, and email follow-ups to increase their engagement and purchase frequency.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+
+    <div style="display:flex;justify-content:flex-end;gap:.7rem;margin-bottom:1.2rem;">
+        <a href="{{ url_for('report_pdf') }}" class="btn btn-success btn-sm">Download PDF</a>
+        <a href="{{ url_for('report_excel') }}" class="btn btn-primary btn-sm">Download Excel</a>
+    </div>
+
+    <!-- Segment Pie Chart + Bar Chart -->
+    <div class="charts-row2" style="margin-bottom:2rem;">
+        <div class="chart-card">
+            <h3>&#129522; Segment Distribution</h3>
+            <canvas id="segPie"></canvas>
+        </div>
+        <div class="chart-card">
+            <h3>&#128181; Avg Spend per Segment</h3>
+            <canvas id="segBar"></canvas>
+        </div>
+    </div>
+
+    <!-- Frequency vs Amount Bubble Chart -->
+    <div class="charts-row2" style="margin-bottom:2rem;">
+        <div class="chart-card">
+            <h3>&#128200; Frequency vs Total Spend</h3>
+            <canvas id="bubbleChart"></canvas>
+        </div>
+        <div class="chart-card">
+            <h3>&#128202; Spend Range Distribution</h3>
+            <canvas id="spendRangeChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Customer Table -->
+    <div class="cluster-table-wrap">
+        <h3>&#128101; All Customers &amp; Their Segments</h3>
+        <input class="search-box" type="text" id="searchInput" placeholder="&#128269;  Search by customer name or segment..." onkeyup="filterTable()">
+        <table id="clusterTable">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Customer</th>
+                    <th>Total Spent</th>
+                    <th>Purchases</th>
+                    <th>Avg per Purchase</th>
+                    <th>Segment</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in clusters | sort(attribute='total_amount', reverse=True) %}
+                {% set pct = ((c.total_amount / (clusters | map(attribute='total_amount') | max)) * 100) | int %}
+                <tr>
+                    <td class="table-index">{{ loop.index }}</td>
+                    <td><strong>{{ c.customer_name }}</strong></td>
+                    <td>
+                        ₹{{ "{:,.0f}".format(c.total_amount) }}
+                        <span class="progress-bar"><span class="progress-fill fill-{{ c.segment.split()[0].lower() }}" style="width:{{ pct }}%"></span></span>
+                    </td>
+                    <td>{{ c.frequency }} orders</td>
+                    <td>₹{{ "{:,.0f}".format(c.total_amount / c.frequency) }}</td>
+                    <td>
+                        {% if c.segment == 'High Value' %}
+                            <span class="badge high">&#128081; High Value</span>
+                        {% elif c.segment == 'Medium Value' %}
+                            <span class="badge medium">&#11088; Medium Value</span>
+                        {% else %}
+                            <span class="badge low">&#127807; Low Value</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <script id="mlData" type="application/json">
+    {
+        "highCount": {{ high_list|length }},
+        "mediumCount": {{ medium_list|length }},
+        "lowCount": {{ low_list|length }},
+        "highAvg": {{ (high_list | map(attribute='total_amount') | list | sum / [high_list|length, 1] | max) | round(0) }},
+        "medAvg": {{ (medium_list | map(attribute='total_amount') | list | sum / [medium_list|length, 1] | max) | round(0) }},
+        "lowAvg": {{ (low_list | map(attribute='total_amount') | list | sum / [low_list|length, 1] | max) | round(0) }},
+        "allClusters": {{ clusters | tojson | safe }},
+        "chartClusters": {{ (chart_clusters | default([])) | tojson | safe }}
+    }
+    </script>
+
+    <script>
+
+    var mlData = JSON.parse(document.getElementById('mlData').textContent);
+    var allClusters = mlData.allClusters || [];
+    var chartClusters = mlData.chartClusters || [];
+
+
+    function hasData(arr) { return Array.isArray(arr) && arr.length > 0; }
+
+    // Avoid heavy Chart.js rendering on large arrays
+    var bubbleSource = hasData(chartClusters) ? chartClusters : allClusters;
+
+
+    // Segment Pie
+    new Chart(document.getElementById('segPie'), {
+        type: 'doughnut',
+        data: {
+            labels: ['High Value', 'Medium Value', 'Low Value'],
+            datasets: [{
+                data: [mlData.highCount, mlData.mediumCount, mlData.lowCount],
+                backgroundColor: ['#ef4444','#f59e0b','#10b981'],
+                borderWidth: 4, borderColor: '#fff'
+            }]
+        },
+        options: {
+            responsive: true, cutout: '60%',
+            plugins: { legend: { position: 'bottom', labels: { padding: 15, font: { size: 12 } } } }
+        }
+    });
+
+    // Avg Spend Bar
+    new Chart(document.getElementById('segBar'), {
+        type: 'bar',
+        data: {
+            labels: ['High Value', 'Medium Value', 'Low Value'],
+            datasets: [{
+                label: 'Avg Total Spend (₹)',
+                data: [mlData.highAvg, mlData.medAvg, mlData.lowAvg],
+                backgroundColor: ['#ef4444','#f59e0b','#10b981'],
+                borderRadius: 10, borderSkipped: false
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { y: { grid: { color: '#f3f4f6' } }, x: { grid: { display: false } } }
+        }
+    });
+
+    // Bubble Chart - Frequency vs Total Spend
+    var segColors = { 'High Value': '#ef4444', 'Medium Value': '#f59e0b', 'Low Value': '#10b981' };
+    var bubbleDatasets = ['High Value', 'Medium Value', 'Low Value'].map(function(seg) {
+        return {
+            label: seg,
+            data: bubbleSource.filter(d => d.segment === seg).map(d => ({
+                x: d.frequency,
+                y: d.total_amount,
+                r: Math.max(6, d.total_amount / 20000)
+            })),
+            backgroundColor: segColors[seg] + '99',
+            borderColor: segColors[seg],
+            borderWidth: 2
+        };
+    });
+    new Chart(document.getElementById('bubbleChart'), {
+        type: 'bubble',
+        data: { datasets: bubbleDatasets },
+        options: {
+            responsive: true,
+            plugins: { legend: { position: 'bottom' } },
+            scales: {
+                x: { title: { display: true, text: 'Purchase Frequency' }, grid: { color: '#f3f4f6' } },
+                y: { title: { display: true, text: 'Total Spend (₹)' }, grid: { color: '#f3f4f6' } }
+            }
+        }
+    });
+
+    // Spend Range Distribution - Horizontal Bar
+    var sortedClusters = bubbleSource.slice().sort((a, b) => b.total_amount - a.total_amount);
+    new Chart(document.getElementById('spendRangeChart'), {
+        type: 'bar',
+        data: {
+            labels: sortedClusters.map(d => d.customer_name),
+            datasets: [{
+                label: 'Total Spend (₹)',
+                data: sortedClusters.map(d => d.total_amount),
+                backgroundColor: sortedClusters.map(d => segColors[d.segment]),
+                borderRadius: 6, borderSkipped: false
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: { x: { grid: { color: '#f3f4f6' } }, y: { grid: { display: false } } }
+        }
+    });
+
+    // Table search
+    function filterTable() {
+        const q = document.getElementById('searchInput').value.toLowerCase();
+        document.querySelectorAll('#clusterTable tbody tr').forEach(row => {
+            row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
+        });
+    }
+    </script>
+
+    {% else %}
+    {% if ml_status and ml_status.success %}
+    <div class="empty-state">
+        <div class="empty-icon">&#9881;</div>
+        <h3>Fast forecast is ready</h3>
+        <p>Customer segmentation and anomaly detection run only when you request advanced analysis.</p>
+        <button type="button" class="btn btn-primary" onclick="document.getElementById('advancedAnalysisButton').click()">Run advanced analysis</button>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-icon">&#129302;</div>
+        <h3>No Data for ML Analysis</h3>
+        <p>Upload a CSV file or load sample data to run customer segmentation.</p>
+        <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;">
+            <a href="/upload" class="btn btn-primary">&#128228; Upload CSV</a>
+            <a href="/load-sample" class="btn btn-success">&#9889; Load Sample Data</a>
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+</div>
+
+<footer>&#169; 2024 Sales KPI Analytics</footer>
+<script>
+const advancedButton = document.getElementById('advancedAnalysisButton');
+const escapeMlText = value => String(value ?? '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[character]));
+async function readMlResponse(response) {
+    let payload;
+    try {
+        payload = await response.json();
+    } catch (error) {
+        throw new Error(`ML service returned an invalid response (HTTP ${response.status}).`);
+    }
+    if (response.status === 202 && payload.status === 'processing') return payload;
+    if (!response.ok || !payload.success) {
+        throw new Error(payload.message || `ML analysis failed (HTTP ${response.status}).`);
+    }
+    return payload;
+}
+
+advancedButton?.addEventListener('click', async () => {
+    const status = document.getElementById('advancedAnalysisStatus');
+    const results = document.getElementById('advancedAnalysisResults');
+    if (advancedButton.disabled) return;
+    advancedButton.disabled = true;
+    advancedButton.textContent = 'Analyzing…';
+    status.textContent = 'Running requested customer segmentation and anomaly analysis. This is not complete until results appear.';
+    status.className = 'flash';
+    status.style.display = 'flex';
+    try {
+        let response = await fetch('/api/ml/insights?mode=advanced&background=1', {
+            headers: {'Accept': 'application/json'}
+        });
+        let payload = await readMlResponse(response);
+        if (payload.status === 'processing') {
+            const jobId = payload.data.job_id;
+            const deadline = Date.now() + 180000;
+            while (Date.now() < deadline) {
+                status.textContent = 'Advanced analysis is running. This page will update when it finishes.';
+                await new Promise(resolve => window.setTimeout(resolve, 800));
+                response = await fetch(`/api/ml/jobs/${encodeURIComponent(jobId)}`, {
+                    headers: {'Accept': 'application/json'}
+                });
+                payload = await readMlResponse(response);
+                if (payload.status !== 'processing') break;
+            }
+            if (payload.status === 'processing') {
+                throw new Error('Analysis is taking longer than expected. It may still be running; retry to check again.');
+            }
+        }
+        const segments = payload.data.customer_segments || {};
+        const anomalies = payload.data.anomaly_detection || {};
+        const colors = {'High Value': '#ef4444', 'Medium Value': '#f59e0b', 'Low Value': '#10b981'};
+        const segmentSummary = segments.summary || [];
+        const customers = segments.customers || [];
+        const cards = [];
+        if (segments.available) {
+            cards.push(`
+                <div class="chart-card">
+                    <h3>Customer Segments · ${escapeMlText(segments.model)}</h3>
+                    <p class="muted-copy">${escapeMlText(segments.total_customers || customers.length)} customers grouped by spend and purchase frequency.</p>
+                    <canvas id="advancedSegmentChart"></canvas>
+                </div>
+                <div class="chart-card">
+                    <h3>Average Spend by Segment</h3>
+                    <canvas id="advancedSpendChart"></canvas>
+                </div>
+                <div class="chart-card">
+                    <h3>Top Customers by Spend</h3>
+                    <canvas id="advancedTopCustomersChart"></canvas>
+                </div>
+                <div class="chart-card">
+                    <h3>Purchase Frequency vs Total Spend</h3>
+                    <canvas id="advancedCustomerScatter"></canvas>
+                </div>
+            `);
+        } else {
+            cards.push(`<div class="chart-card"><h3>Customer segments unavailable</h3><p>${escapeMlText(segments.reason || 'Insufficient customer data.')}</p></div>`);
+        }
+        const anomalyRows = anomalies.anomalies || [];
+        if (anomalies.available && anomalyRows.length) {
+            cards.push(`
+                <div class="chart-card">
+                    <h3>Unusual Sales Days · ${escapeMlText(anomalies.model)}</h3>
+                    <p><strong>${escapeMlText(anomalies.anomaly_count)}</strong> unusual days found.</p>
+                    <canvas id="advancedAnomalyChart"></canvas>
+                </div>
+            `);
+        } else if (anomalies.available) {
+            cards.push('<div class="chart-card"><h3>Daily Sales Anomalies</h3><p>No unusual days were detected in this dataset.</p></div>');
+        } else {
+            cards.push(`<div class="chart-card"><h3>Anomaly detection unavailable</h3><p>${escapeMlText(anomalies.reason || 'Insufficient history.')}</p></div>`);
+        }
+        const recommendations = payload.data.recommendations || [];
+        if (recommendations.length) {
+            cards.push(`<div class="chart-card"><h3>Advanced Recommendations</h3>${recommendations.map(item => `<p>${escapeMlText(item)}</p>`).join('')}</div>`);
+        }
+        results.innerHTML = cards.join('');
+        results.style.display = 'grid';
+        if (segments.available) {
+            window.renderMlChart(document.getElementById('advancedSegmentChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: segmentSummary.map(item => item.segment),
+                    datasets: [{
+                        data: segmentSummary.map(item => item.customer_count),
+                        backgroundColor: segmentSummary.map(item => colors[item.segment] || '#8b5cf6')
+                    }]
+                },
+                options: {responsive: true, maintainAspectRatio: false, plugins: {legend: {position: 'bottom'}}}
+            });
+            window.renderMlChart(document.getElementById('advancedSpendChart'), {
+                type: 'bar',
+                data: {
+                    labels: segmentSummary.map(item => item.segment),
+                    datasets: [{
+                        label: 'Average spend (₹)',
+                        data: segmentSummary.map(item => item.average_spend),
+                        backgroundColor: segmentSummary.map(item => colors[item.segment] || '#8b5cf6')
+                    }]
+                },
+                options: {responsive: true, maintainAspectRatio: false, scales: {y: {beginAtZero: true}}}
+            });
+            const topCustomers = customers.slice(0, 15);
+            window.renderMlChart(document.getElementById('advancedTopCustomersChart'), {
+                type: 'bar',
+                data: {
+                    labels: topCustomers.map(item => item.customer_name),
+                    datasets: [{
+                        label: 'Total spend (₹)',
+                        data: topCustomers.map(item => item.total_amount),
+                        backgroundColor: topCustomers.map(item => colors[item.segment] || '#8b5cf6')
+                    }]
+                },
+                options: {responsive: true, maintainAspectRatio: false, indexAxis: 'y', plugins: {legend: {display: false}}}
+            });
+            window.renderMlChart(document.getElementById('advancedCustomerScatter'), {
+                type: 'bubble',
+                data: {
+                    datasets: Object.keys(colors).map(segment => ({
+                        label: segment,
+                        data: customers.filter(item => item.segment === segment).map(item => ({
+                            x: item.frequency,
+                            y: item.total_amount,
+                            r: 6
+                        })),
+                        backgroundColor: `${colors[segment]}99`,
+                        borderColor: colors[segment]
+                    }))
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {title: {display: true, text: 'Purchase frequency'}},
+                        y: {title: {display: true, text: 'Total spend (₹)'}}
+                    }
+                }
+            });
+        }
+        if (anomalies.available && anomalyRows.length) {
+            window.renderMlChart(document.getElementById('advancedAnomalyChart'), {
+                type: 'bar',
+                data: {
+                    labels: anomalyRows.slice(0, 20).map(item => item.date),
+                    datasets: [{
+                        label: 'Anomalous revenue (₹)',
+                        data: anomalyRows.slice(0, 20).map(item => item.revenue),
+                        backgroundColor: '#ef4444'
+                    }]
+                },
+                options: {responsive: true, maintainAspectRatio: false, indexAxis: 'y', plugins: {legend: {display: false}}}
+            });
+        }
+        status.textContent = `Advanced analysis complete in ${payload.data.timings.pipeline_seconds}s.`;
+        status.className = 'flash success';
+    } catch (error) {
+        const message = error instanceof TypeError
+            ? 'Could not reach the ML analysis service. Check that the Flask server is running, then retry.'
+            : error.message || 'Advanced analysis failed.';
+        status.textContent = `${message} Retry when ready.`;
+        status.className = 'flash error';
+    } finally {
+        status.style.display = 'flex';
+        advancedButton.disabled = false;
+        advancedButton.textContent = 'Run advanced analysis';
+    }
+});
+</script>
+</body>
+</html>
+

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Select Mappings – Sales KPI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+{% include 'navbar.html' %}
+
+<div class="container">
+    <p class="page-title">&#128221; Manual Column Mapping</p>
+    <p class="page-sub">Select which CSV columns map to our required schema. Then submit to load the dataset.</p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+            <div class="flash {{ cat }}">{{ msg }}</div>
+        {% endfor %}
+    {% endwith %}
+
+    <div class="upload-card">
+        <form method="POST" action="/apply-mappings">
+            <input type="hidden" name="filepath" value="{{ filepath }}">
+
+            <div class="col-map-grid">
+                <div class="col-map-item">
+                    <label><strong>Customer Name</strong></label>
+                    <select name="customer_name" required>
+                        {% for h in headers %}
+                            <option value="{{ h }}" {% if mapping.customer_name == h %}selected{% endif %}>{{ h }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-map-item">
+                    <label><strong>Product</strong></label>
+                    <select name="product" required>
+                        {% for h in headers %}
+                            <option value="{{ h }}" {% if mapping.product == h %}selected{% endif %}>{{ h }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-map-item">
+                    <label><strong>Amount</strong></label>
+                    <select name="amount" required>
+                        {% for h in headers %}
+                            <option value="{{ h }}" {% if mapping.amount == h %}selected{% endif %}>{{ h }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-map-item">
+                    <label><strong>Date</strong></label>
+                    <select name="date" required>
+                        {% for h in headers %}
+                            <option value="{{ h }}" {% if mapping.date == h %}selected{% endif %}>{{ h }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-map-item">
+                    <label><strong>Region</strong></label>
+                    <select name="region" required>
+                        {% for h in headers %}
+                            <option value="{{ h }}" {% if mapping.region == h %}selected{% endif %}>{{ h }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div class="mapping-actions" style="margin-top:1rem;display:flex;gap:1rem;flex-wrap:wrap;">
+                <button type="submit" class="btn btn-primary">&#128228; Submit Mapping &amp; Load Data</button>
+                <a href="/upload" class="btn btn-outline">&#8592; Cancel</a>
+            </div>
+
+            <div class="muted-copy mapping-note">
+                Tip: After mapping, we will attempt to normalize date to YYYY-MM-DD and amount to numeric.
+            </div>
+        </form>
+    </div>
+</div>
+
+<footer>&#169; 2026 Sales KPI Analytics</footer>
+
+</body>
+</html>
+
